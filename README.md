@@ -1,17 +1,18 @@
 # Free tools for MetaTrader 5 and TradingView
 
-Four small tools with their full source code: a candle timer, a script that closes trades, a London breakout robot and an opening range breakout strategy. Free to use, to change and to pass on.
+Five small tools with their full source code: a lot size calculator, a candle timer, a script that closes trades, a London breakout robot and an opening range breakout strategy. Free to use, to change and to pass on.
 
 Every tool follows the same idea: **the rules are written first, each rule has a number, and the number stands in the code where the rule is carried out.** So you can read what a tool does before you run it, and change one rule without guessing.
 
 | Tool | For | What it does |
 |---|---|---|
+| [Lot Size Calculator](mt5/lot-size) | MT5 indicator | Drag a line to your stop and see the lots for your risk in percent, with the spread counted |
 | [Candle Timer](mt5/candle-timer) | MT5 indicator | Time left in the candle on up to three timeframes, and the spread. Counts on when no price comes in |
 | [Close Trades](mt5/close-trades) | MT5 script | Closes all trades, only the winners or only the losers, and tells you what is still open |
 | [London Breakout](mt5/london-breakout) | MT5 Expert Advisor | Trades the first break of the night range, once a day, with the lot size worked out from your risk |
 | [Opening Range Breakout](tradingview/opening-range-breakout) | TradingView strategy, Pine Script v6 | Trades the first break after the market opens, with 36 settings and alert messages as JSON |
 
-![The candle timer on a 15-minute chart](images/candle-timer-chart.webp)
+![The lot size calculator on a 15-minute chart](images/lot-size-panel.webp)
 
 ## Install a tool in MetaTrader 5
 
@@ -40,7 +41,7 @@ Open an [issue](../../issues). If a tool behaves differently at your broker, ple
 
 - [MT5 backtest and history report analyzer](https://www.4xneuron.com/tools/mt5-report-analyzer): open the HTML report of a robot and see what is behind the profit curve
 - [MT5 tax year report](https://www.4xneuron.com/tools/mt5-tax-report): one tax year out of an MT5 history file, as PDF or CSV
-- [Lot size calculator](https://www.4xneuron.com/lot-size-calculator)
+- [Lot size calculator in the browser](https://www.4xneuron.com/lot-size-calculator)
 - [Free trading journals compared](https://www.4xneuron.com/compare/free-trading-journals), our own included
 - [Pine Script to MQL5](https://www.4xneuron.com/learn/pine-script-to-mql5) and [a template for describing your own robot](https://www.4xneuron.com/learn/ea-specification-template)
 
