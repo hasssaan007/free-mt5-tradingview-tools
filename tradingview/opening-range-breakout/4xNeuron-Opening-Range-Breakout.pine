@@ -1,0 +1,300 @@
+//@version=6
+// 4xNeuron Opening Range Breakout: a free strategy for TradingView, with its source code.
+// The guide, with every setting and the check: https://www.4xneuron.com/learn/opening-range-breakout-tradingview
+// You may use it, change it and pass it on. It is an example, not advice: test it on your own market first.
+//
+// THE RULES (every rule keeps its number in the code, and every number in them is a setting)
+//  1  The opening range is the high and the low of the first 15 minutes after the market opens.
+//  2  Buy one tick above the range, sell one tick below it: when the price touches it, or when a candle closes outside.
+//  3  The stop loss is one tick behind the other side of the range, or in the middle of it.
+//  4  The target is 2 times as far away as the stop loss. If you want, a part is taken off earlier,
+//     and the stop loss then moves to the entry price.
+//  5  The size: 1% of the account is lost at the stop loss, never more than the account can pay for, rounded down.
+//  6  One trade a day. When one order is filled, the other one is cancelled.
+//  7  No new trade when 150 minutes have passed since the open.
+//  8  Everything is closed five minutes before the market closes, or on the last candle of a short day.
+//  9  No trade on days you switched off, against the trend filter, when the range is too narrow or too wide,
+//     or when its first candle is missing.
+// 10  Every order carries a message, as JSON or as text, for an alert with a webhook.
+
+strategy("4xNeuron Opening Range Breakout", "ORB 4xN", overlay = true, initial_capital = 10000,
+     default_qty_type = strategy.fixed, default_qty_value = 1, pyramiding = 0, slippage = 1,
+     margin_long = 0, margin_short = 0, process_orders_on_close = false, calc_on_every_tick = false)
+
+// ------------------------------------------------------------------ settings
+string G_TIME = "Market and times"
+string i_market = input.string("New York stocks, 09:30", "Market", options = ["New York stocks, 09:30", "London, 08:00", "Frankfurt, 09:00", "Tokyo, 09:00", "India, 09:15", "My own times"], group = G_TIME)
+int i_range = input.int(15, "Minutes of the opening range", minval = 1, maxval = 240, group = G_TIME)
+int i_last = input.int(150, "No new trade after this many minutes", minval = 1, maxval = 1440, group = G_TIME, tooltip = "Counted from the open. In New York 150 minutes end at 12:00.")
+string i_zone = input.string("America/New_York", "My own times: time zone", options = ["America/New_York", "America/Chicago", "America/Sao_Paulo", "Europe/London", "Europe/Berlin", "Asia/Dubai", "Asia/Karachi", "Asia/Kolkata", "Asia/Singapore", "Asia/Tokyo", "Australia/Sydney", "UTC"], group = G_TIME)
+int i_openH = input.int(9, "Open: hour", minval = 0, maxval = 23, inline = "open", group = G_TIME)
+int i_openM = input.int(30, "minute", minval = 0, maxval = 59, inline = "open", group = G_TIME)
+int i_outH = input.int(15, "Close everything: hour", minval = 0, maxval = 23, inline = "out", group = G_TIME)
+int i_outM = input.int(55, "minute ", minval = 0, maxval = 59, inline = "out", group = G_TIME)
+bool i_mon = input.bool(true, "Mon", inline = "days", group = G_TIME)
+bool i_tue = input.bool(true, "Tue", inline = "days", group = G_TIME)
+bool i_wed = input.bool(true, "Wed", inline = "days", group = G_TIME)
+bool i_thu = input.bool(true, "Thu", inline = "days", group = G_TIME)
+bool i_fri = input.bool(true, "Fri", inline = "days", group = G_TIME)
+
+string G_IN = "Entry"
+string i_entry = input.string("Price touches the level", "Enter when", options = ["Price touches the level", "A candle closes outside"], group = G_IN)
+string i_side = input.string("Both", "Direction", options = ["Both", "Only buy", "Only sell"], group = G_IN)
+string i_trend = input.string("Off", "Only with the trend", options = ["Off", "Moving average", "VWAP"], group = G_IN, tooltip = "Buy only above the line, sell only below it.")
+int i_trendLen = input.int(200, "Candles of the moving average", minval = 2, maxval = 1000, group = G_IN)
+float i_narrow = input.float(0.0, "Narrowest range, % of the price", minval = 0, step = 0.05, group = G_IN)
+float i_wide = input.float(0.0, "Widest range, % of the price (0 = no limit)", minval = 0, step = 0.05, group = G_IN)
+
+string G_OUT = "Exit"
+string i_stop = input.string("Other side of the range", "Stop loss", options = ["Other side of the range", "Middle of the range"], group = G_OUT)
+float i_target = input.float(2.0, "Target, times the stop loss", minval = 0.1, step = 0.25, group = G_OUT)
+float i_part = input.float(0, "Take off earlier, % of the position (0 = nothing)", minval = 0, maxval = 95, step = 5, group = G_OUT)
+float i_first = input.float(1.0, "Take it off at, times the stop loss", minval = 0.1, step = 0.25, group = G_OUT)
+bool i_even = input.bool(false, "Then move the stop loss to the entry price", group = G_OUT, tooltip = "Checked when a candle closes, also when nothing is taken off.")
+
+string G_SIZE = "Size"
+string i_mode = input.string("Risk in % of the account", "Size by", options = ["Risk in % of the account", "Risk in money", "Fixed size"], group = G_SIZE)
+float i_amount = input.float(1.0, "Percent, money or size", minval = 0.000001, step = 0.25, group = G_SIZE)
+float i_lever = input.float(1.0, "Largest position, times the account", minval = 0.1, step = 0.5, group = G_SIZE, tooltip = "1 = no borrowed money. Raise it only as far as your broker allows.")
+
+string G_MSG = "Alert message"
+string i_format = input.string("JSON", "Format", options = ["JSON", "Text"], group = G_MSG)
+string i_key = input.string("", "Your own key", group = G_MSG, tooltip = "Is sent along as \"key\", so that your receiver can refuse messages from others.")
+
+string G_LOOK = "Look"
+color c_high = input.color(#2962ff, "High", inline = "c1", group = G_LOOK)
+color c_low = input.color(#e07a00, "Low", inline = "c1", group = G_LOOK)
+color c_box = input.color(#6d28d9, "Range", inline = "c1", group = G_LOOK)
+color c_win = input.color(#089981, "Target", inline = "c2", group = G_LOOK)
+color c_loss = input.color(#f23645, "Stop", inline = "c2", group = G_LOOK)
+string i_panel = input.string("Bottom left", "Panel", options = ["Off", "Top right", "Top left", "Bottom right", "Bottom left"], group = G_LOOK)
+string i_letters = input.string("Normal", "Letters", options = ["Small", "Normal", "Large"], group = G_LOOK)
+
+// ------------------------------------------------------------------ the chart must fit the range
+if not timeframe.isintraday or (i_range * 60) % timeframe.in_seconds() != 0
+    runtime.error("Use a chart in minutes that divides the opening range. For 15 minutes: a chart of 1, 3, 5 or 15 minutes.")
+
+// ------------------------------------------------------------------ the times of this day
+[zone, openH, openM, outH, outM] = switch i_market
+    "New York stocks, 09:30" => ["America/New_York", 9, 30, 15, 55]
+    "London, 08:00" => ["Europe/London", 8, 0, 16, 25]
+    "Frankfurt, 09:00" => ["Europe/Berlin", 9, 0, 17, 25]
+    "Tokyo, 09:00" => ["Asia/Tokyo", 9, 0, 15, 25]
+    "India, 09:15" => ["Asia/Kolkata", 9, 15, 15, 25]
+    => [i_zone, i_openH, i_openM, i_outH, i_outM]
+
+int dayY = year(time, zone)
+int dayM = month(time, zone)
+int dayD = dayofmonth(time, zone)
+int openAt = timestamp(zone, dayY, dayM, dayD, openH, openM)
+int rangeEnd = openAt + i_range * 60000
+int lastEntry = openAt + i_last * 60000
+int outAt = timestamp(zone, dayY, dayM, dayD, outH, outM)
+bool dayOn = switch dayofweek(time, zone)
+    dayofweek.monday => i_mon
+    dayofweek.tuesday => i_tue
+    dayofweek.wednesday => i_wed
+    dayofweek.thursday => i_thu
+    dayofweek.friday => i_fri
+    => false
+
+// ------------------------------------------------------------------ what is known about today
+type Plan
+    float entry
+    float stop
+    float first
+    float last
+    float units
+    float part
+
+var float hi = na
+var float lo = na
+var bool ordered = false // the orders of today were placed, or the day was left out
+var int tradesBefore = 0
+var float profitBefore = 0.0
+var bool counted = false
+var string state = "Waiting for the open"
+var Plan buy = Plan.new(na, na, na, na, 0, 0)
+var Plan sell = Plan.new(na, na, na, na, 0, 0)
+var bool partDone = false
+var bool evenDone = false
+var int daysTraded = 0
+var int daysWon = 0
+var float sumR = 0.0
+
+bool newDay = na(openAt[1]) or openAt != openAt[1]
+if newDay
+    hi := na
+    lo := na
+    ordered := false
+    counted := false
+    partDone := false
+    evenDone := false
+    tradesBefore := strategy.closedtrades + strategy.opentrades
+    profitBefore := strategy.netprofit
+    state := "Waiting for the open"
+    strategy.cancel_all()
+
+// ------------------------------------------------------------------ 1: the opening range
+bool inRange = time >= openAt and time < rangeEnd
+if inRange
+    if time == openAt
+        hi := high
+        lo := low
+        state := "Measuring the range"
+    else if not na(hi) // 9: without its first candle there is no range
+        hi := math.max(hi, high)
+        lo := math.min(lo, low)
+
+// ------------------------------------------------------------------ 3, 4, 5: one trade, worked out before it starts
+float step = na(syminfo.mincontract) or syminfo.mincontract <= 0 ? 1.0 : syminfo.mincontract
+down(float x) => math.floor(x / step + 0.0000001) * step
+
+plan(float entry, float stop) =>
+    float way = entry - stop // above 0 for a buy, below 0 for a sale
+    float each = math.abs(way) * syminfo.pointvalue // lost at the stop loss with a size of one
+    float wanted = switch i_mode
+        "Risk in % of the account" => strategy.convert_to_symbol(strategy.equity * i_amount / 100) / each
+        "Risk in money" => strategy.convert_to_symbol(i_amount) / each
+        => i_amount
+    float payable = strategy.convert_to_symbol(strategy.equity * i_lever) / (entry * syminfo.pointvalue)
+    float units = math.max(0, down(math.min(wanted, payable)))
+    Plan.new(entry, stop, math.round_to_mintick(entry + way * i_first), math.round_to_mintick(entry + way * i_target), units, down(units * i_part / 100))
+
+// ------------------------------------------------------------------ 10: the message of an order
+opened(string action, Plan p) =>
+    string price = str.tostring(p.entry, format.mintick)
+    string stop = str.tostring(p.stop, format.mintick)
+    string target = str.tostring(p.last, format.mintick)
+    i_format == "JSON" ? '{"key":"' + i_key + '","symbol":"' + syminfo.ticker + '","action":"' + action + '","size":' + str.tostring(p.units) + ',"price":' + price + ',"stop":' + stop + ',"target":' + target + '}' : syminfo.ticker + ": " + action + " " + str.tostring(p.units) + " at " + price + ", stop loss " + stop + ", target " + target
+
+closed(string why, float units) =>
+    i_format == "JSON" ? '{"key":"' + i_key + '","symbol":"' + syminfo.ticker + '","action":"close","size":' + str.tostring(units) + ',"why":"' + why + '"}' : syminfo.ticker + ": close " + str.tostring(units) + ", " + why
+
+// ------------------------------------------------------------------ 3 and 4: the ways out of a trade
+exits(string side, Plan p, float stop) =>
+    string why = evenDone ? "entry price" : "stop loss"
+    if p.part > 0 and not partDone
+        strategy.exit(side + " part", side, qty = p.part, stop = stop, limit = p.first, comment_profit = "Part", comment_loss = "Stop loss", alert_profit = closed("first target", p.part), alert_loss = closed(why, p.part))
+    strategy.exit(side + " rest", side, qty = p.units - p.part, stop = stop, limit = p.last, comment_profit = "Target", comment_loss = evenDone ? "Entry price" : "Stop loss", alert_profit = closed("target", p.units - p.part), alert_loss = closed(why, p.units - p.part))
+
+// ------------------------------------------------------------------ 2 to 7, 9: the orders
+float average = ta.ema(close, i_trendLen)
+float vwap = ta.vwap(hlc3)
+float trendLine = i_trend == "VWAP" ? vwap : average
+bool mayBuy = i_side != "Only sell" and (i_trend == "Off" or close > trendLine)
+bool maySell = i_side != "Only buy" and (i_trend == "Off" or close < trendLine)
+float middle = math.round_to_mintick((hi + lo) / 2)
+float buyStop = i_stop == "Middle of the range" ? middle : lo - syminfo.mintick
+float sellStop = i_stop == "Middle of the range" ? middle : hi + syminfo.mintick
+float width = (hi - lo) / hi * 100
+bool rangeReady = not na(hi) and time_close >= rangeEnd
+bool byTouch = i_entry == "Price touches the level"
+
+if rangeReady and not ordered and time_close < lastEntry
+    if not dayOn
+        ordered := true
+        state := "No trade: this day is switched off"
+    else if width < i_narrow or (i_wide > 0 and width > i_wide)
+        ordered := true
+        state := width < i_narrow ? "No trade: the range is too narrow" : "No trade: the range is too wide"
+    else if byTouch
+        ordered := true
+        buy := plan(hi + syminfo.mintick, buyStop)
+        sell := plan(lo - syminfo.mintick, sellStop)
+        if not mayBuy and not maySell
+            state := "No trade: against the trend"
+        else if buy.units <= 0 or sell.units <= 0
+            state := "No trade: the account is too small"
+        else
+            state := "Orders are waiting"
+            if mayBuy
+                strategy.entry("Buy", strategy.long, qty = buy.units, stop = buy.entry, oca_name = "ORB", oca_type = strategy.oca.cancel, alert_message = opened("buy", buy))
+                exits("Buy", buy, buy.stop)
+            if maySell
+                strategy.entry("Sell", strategy.short, qty = sell.units, stop = sell.entry, oca_name = "ORB", oca_type = strategy.oca.cancel, alert_message = opened("sell", sell))
+                exits("Sell", sell, sell.stop)
+    else
+        state := "Waiting for a close outside"
+        if close > hi and mayBuy
+            ordered := true
+            buy := plan(close, buyStop)
+            state := buy.units > 0 ? "Buying" : "No trade: the account is too small"
+            if buy.units > 0
+                strategy.entry("Buy", strategy.long, qty = buy.units, alert_message = opened("buy", buy))
+                exits("Buy", buy, buy.stop)
+        else if close < lo and maySell
+            ordered := true
+            sell := plan(close, sellStop)
+            state := sell.units > 0 ? "Selling" : "No trade: the account is too small"
+            if sell.units > 0
+                strategy.entry("Sell", strategy.short, qty = sell.units, alert_message = opened("sell", sell))
+                exits("Sell", sell, sell.stop)
+
+bool traded = strategy.closedtrades + strategy.opentrades > tradesBefore
+bool isLong = strategy.position_size > 0
+bool isShort = strategy.position_size < 0
+if traded // 6
+    strategy.cancel("Buy")
+    strategy.cancel("Sell")
+    state := isLong ? "Bought" : isShort ? "Sold" : "Done for today"
+else if time_close >= lastEntry and (state == "Orders are waiting" or state == "Waiting for a close outside") // 7
+    strategy.cancel("Buy")
+    strategy.cancel("Sell")
+    state := "No trade: the time is over"
+
+if (isLong or isShort) and not newDay // 4: the part is off, the stop loss moves
+    Plan now = isLong ? buy : sell
+    if math.abs(strategy.position_size) < now.units - step / 2
+        partDone := true
+    if i_even and not evenDone and (isLong ? high >= now.first : low <= now.first)
+        evenDone := true
+    exits(isLong ? "Buy" : "Sell", now, evenDone ? math.round_to_mintick(strategy.position_avg_price) : now.stop)
+
+// ------------------------------------------------------------------ 8: out before the market closes
+if (isLong or isShort) and (time_close >= outAt or session.islastbar or newDay)
+    strategy.close_all(comment = "Time", alert_message = closed("time", math.abs(strategy.position_size)), immediately = true)
+    state := "Done for today"
+
+// ------------------------------------------------------------------ the result of every day, measured in risks
+if traded and not counted and strategy.position_size == 0
+    counted := true
+    Plan done = strategy.closedtrades.entry_id(strategy.closedtrades - 1) == "Buy" ? buy : sell
+    float risked = strategy.convert_to_account(done.units * math.abs(done.entry - done.stop) * syminfo.pointvalue)
+    float result = strategy.netprofit - profitBefore
+    daysTraded += 1
+    daysWon += result > 0 ? 1 : 0
+    sumR += risked > 0 ? result / risked : 0
+
+// ------------------------------------------------------------------ the chart
+bool drawn = not na(hi) and time >= openAt and time < outAt
+Plan shown = isShort ? sell : buy
+pHi = plot(drawn ? hi : na, "High of the range", color = c_high, linewidth = 2, style = plot.style_linebr)
+pLo = plot(drawn ? lo : na, "Low of the range", color = c_low, linewidth = 2, style = plot.style_linebr)
+fill(pHi, pLo, color = color.new(c_box, inRange ? 78 : 94), title = "Opening range")
+plot(isLong or isShort ? shown.last : na, "Target", color = c_win, linewidth = 2, style = plot.style_linebr)
+plot(isLong or isShort ? (evenDone ? strategy.position_avg_price : shown.stop) : na, "Stop loss", color = c_loss, linewidth = 2, style = plot.style_linebr)
+plot(i_trend == "Off" ? na : trendLine, "Trend", color = color.new(c_box, 30))
+
+string place = switch i_panel
+    "Top left" => position.top_left
+    "Bottom right" => position.bottom_right
+    "Bottom left" => position.bottom_left
+    => position.top_right
+string letters = i_letters == "Small" ? size.small : i_letters == "Large" ? size.large : size.normal
+color ink = chart.fg_color
+var table panel = table.new(place, 2, 7, bgcolor = chart.bg_color, border_color = color.new(ink, 85), border_width = 1, frame_color = color.new(ink, 70), frame_width = 1)
+
+row(int n, string name, string value) =>
+    table.cell(panel, 0, n, name, text_color = color.new(ink, 25), text_halign = text.align_left, text_size = letters)
+    table.cell(panel, 1, n, value, text_color = ink, text_halign = text.align_right, text_size = letters)
+
+if i_panel != "Off" and barstate.islast
+    bool planned = ordered and shown.units > 0
+    row(0, "Today", state)
+    row(1, "Opening range", na(hi) ? "-" : str.tostring(hi - lo, format.mintick) + " (" + str.tostring(width, "0.00") + "%)")
+    row(2, "Size", planned ? str.tostring(shown.units) : "-")
+    row(3, "Lost at the stop loss", planned ? str.tostring(shown.units * math.abs(shown.entry - shown.stop) * syminfo.pointvalue, "0.00") + " " + syminfo.currency : "-")
+    row(4, "Days traded, won", str.tostring(daysTraded) + ", " + (daysTraded > 0 ? str.tostring(100.0 * daysWon / daysTraded, "0") + "%" : "-"))
+    row(5, "Average day, in risks", daysTraded > 0 ? str.tostring(sumR / daysTraded, "0.00") : "-")
+    row(6, "Largest fall", str.tostring(strategy.max_drawdown_percent, "0.0") + "%")
