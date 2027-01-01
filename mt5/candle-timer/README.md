@@ -2,7 +2,11 @@
 
 An indicator that shows how long the current candle still runs, for this chart and two more timeframes, together with the spread. It never trades.
 
-![Candle timer on a 15-minute chart](../../images/candle-timer-chart.webp)
+![Candle timer in MetaTrader 5, light chart](../../images/candle-timer-mt5.webp)
+
+On a dark chart, with the spread above the limit:
+
+![Candle timer in MetaTrader 5, dark chart](../../images/candle-timer-mt5-dark.webp)
 
 **File:** [4xNeuron-Candle-Timer.mq5](4xNeuron-Candle-Timer.mq5) · **Guide and finished .ex5:** [4xneuron.com](https://www.4xneuron.com/learn/candle-timer-indicator-mt5)
 
@@ -21,4 +25,8 @@ Many timers move only when a new price arrives, so at night they stand still. Ot
 
 ## How it was checked
 
-17 tests in the test engine of our own charts: a whole candle second by second without a price, a late price, a weekend, February, the end of the year and the end of summer time. It compiles without errors or warnings. It has not run in a broker's MT5 for weeks, so please report anything odd.
+17 tests in the test engine of our own charts: a whole candle second by second without a price, a late price, a weekend, February, the end of the year and the end of summer time. It compiles without errors or warnings.
+
+On 1 January 2027 we ran it in MetaTrader 5 (build 6416) on a test symbol with a price every second. The time left was right to within one second. It kept counting when the prices stopped, said so when the candle was over, and went on with the next price. The alert opened, the spread turned red, and nothing was left on the chart afterwards. That terminal had no account, so the clock came from the test symbol.
+
+It has not run in a broker's MT5 for weeks, so please report anything odd.

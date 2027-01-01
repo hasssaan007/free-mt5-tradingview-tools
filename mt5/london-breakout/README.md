@@ -6,6 +6,12 @@ Marks the high and the low of the night, places one order on each side at 08:00 
 
 *One of the good days. Of the trades we counted, 31% ended at the stop.*
 
+The same rules on EURUSD candles in MetaTrader 5, once to the target and once to the stop. We drew the lines for the explanation, the robot itself draws nothing:
+
+![A day that reached the target](../../images/london-breakout-mt5-target.webp)
+
+![A day that hit the stop](../../images/london-breakout-mt5-stop.webp)
+
 **File:** [4xNeuron-London-Breakout.mq5](4xNeuron-London-Breakout.mq5) · **Guide and finished .ex5:** [4xneuron.com](https://www.4xneuron.com/learn/london-breakout-ea-mt5)
 
 ## The rules, as numbered in the code
